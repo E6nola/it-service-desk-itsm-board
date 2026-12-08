@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ITIL v4 Service Desk, Incident SLA &amp; Change Request Portal</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2312263A'/%3E%3Cpath d='M8 10h16M8 16h10M8 22h13' stroke='%23FAF8F5' stroke-width='2.5' stroke-linecap='round'/%3E%3Ccircle cx='24' cy='16' r='3' fill='%2338BDF8'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand-block">
+        <div class="brand-eyebrow">ITIL v4 Enterprise Service Management</div>
+        <h1>Service Desk, SLA &amp; Change Control Portal</h1>
+        <p class="subtitle">Real-time incident triage, SLA target tracking, CAB change risk scoring, and problem root-cause governance.</p>
+      </div>
+      <div class="topbar-actions">
+        <button id="btn-open-modal" class="btn btn-primary" type="button">+ Log New Ticket</button>
+        <button id="btn-export-csv" class="btn btn-secondary" type="button">Export CSV</button>
+        <button id="btn-reset-demo" class="btn btn-ghost" type="button">Reset Demo</button>
+      </div>
+    </header>
+
+    <section class="kpi-grid" aria-label="Service Desk Key Metrics">
+      <article class="kpi-card">
+        <span class="kpi-label">Active Queue</span>
+        <strong id="kpi-active-count" class="kpi-value">0</strong>
+        <span id="kpi-active-sub" class="kpi-sub">Open &amp; Investigating</span>
+      </article>
+      <article class="kpi-card">
+        <span class="kpi-label">SLA Compliance</span>
+        <strong id="kpi-sla-rate" class="kpi-value">0%</strong>
+        <span id="kpi-sla-sub" class="kpi-sub">Meeting target window</span>
+      </article>
+      <article class="kpi-card">
+        <span class="kpi-label">P1 / P2 Critical</span>
+        <strong id="kpi-critical-count" class="kpi-value">0</strong>
+        <span id="kpi-critical-sub" class="kpi-sub">High-severity active</span>
+      </article>
+      <article class="kpi-card">
+        <span class="kpi-label">Avg Resolution</span>
+        <strong id="kpi-avg-resolution" class="kpi-value">0h</strong>
+        <span id="kpi-avg-sub" class="kpi-sub">Across resolved tickets</span>
+      </article>
+    </section>
+
+    <section class="analytics-panel card">
+      <div class="panel-header">
+        <div>
+          <h2>Live SLA Compliance &amp; Priority Distribution</h2>
+          <p class="panel-desc">Auto-recalculated across P1–P4 SLA response and resolution targets as tickets progress.</p>
+        </div>
+        <div class="sla-legend">
+          <span class="legend-item"><i class="dot dot-ok"></i> Within SLA</span>
+          <span class="legend-item"><i class="dot dot-risk"></i> At Risk</span>
+          <span class="legend-item"><i class="dot dot-breach"></i> Breached</span>
+        </div>
+      </div>
+      <div id="sla-chart-container" class="chart-wrap"></div>
+    </section>
+
+    <nav class="tabs-bar" aria-label="ITSM Workspace Views">
+      <div class="tabs-group" role="tablist">
+        <button class="tab-btn active" role="tab" aria-selected="true" data-tab="incidents">Incidents &amp; Requests <span id="badge-incidents" class="tab-count">0</span></button>
+        <button class="tab-btn" role="tab" aria-selected="false" data-tab="changes">Change Requests (CAB) <span id="badge-changes" class="tab-count">0</span></button>
+        <button class="tab-btn" role="tab" aria-selected="false" data-tab="problems">Problem Management <span id="badge-problems" class="tab-count">0</span></button>
+      </div>
+      <div class="filter-group">
+        <input id="search-input" class="input-control" type="search" placeholder="Search ID, service, title..." aria-label="Search tickets">
+        <select id="priority-filter" class="input-control" aria-label="Filter by priority">
+          <option value="ALL">All Priorities</option>
+          <option value="P1">P1 Critical</option>
+          <option value="P2">P2 High</option>
+          <option value="P3">P3 Medium</option>
+          <option value="P4">P4 Low</option>
+        </select>
+      </div>
+    </nav>
+
+    <main>
+      <section id="view-incidents" class="tab-panel active">
+        <div class="card table-card">
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Ticket</th>
+                  <th>Priority</th>
+                  <th>Service &amp; Summary</th>
+                  <th>SLA Target &amp; Health</th>
+                  <th>Status</th>
+                  <th>Workflow Action</th>
+                </tr>
+              </thead>
+              <tbody id="incidents-tbody"></tbody>
+            </table>
+          </div>
+          <div id="incidents-empty" class="empty-state hidden">No tickets match the current filter.</div>
+        </div>
+      </section>
+
+      <section id="view-changes" class="tab-panel hidden">
+        <div class="cab-layout">
+          <div class="card cab-calculator">
+            <h2>CAB Change Risk Score Calculator</h2>
+            <p class="panel-desc">Evaluate ITIL v4 change impact before scheduling into the Change Advisory Board queue.</p>
+            <form id="cab-form" class="cab-form">
+              <div class="form-row">
+                <label for="cab-title">Change Title</label>
+                <input id="cab-title" class="input-control" type="text" placeholder="e.g., Upgrade Core ERP Auth Gateway" required>
+              </div>
+              <div class="form-row">
+                <label for="cab-service">Target CI / Service</label>
+                <input id="cab-service" class="input-control" type="text" value="ERP Production Cluster" required>
+              </div>
+              <div class="slider-grid">
+                <div class="slider-item">
+                  <div class="slider-head"><label for="risk-blast">Blast Radius (Users/Systems)</label><span id="val-blast">3</span></div>
+                  <input id="risk-blast" type="range" min="1" max="5" value="3">
+                </div>
+                <div class="slider-item">
+                  <div class="slider-head"><label for="risk-rollback">Rollback Complexity</label><span id="val-rollback">2</span></div>
+                  <input id="risk-rollback" type="range" min="1" max="5" value="2">
+                </div>
+                <div class="slider-item">
+                  <div class="slider-head"><label for="risk-downtime">Expected Downtime Impact</label><span id="val-downtime">2</span></div>
+                  <input id="risk-downtime" type="range" min="1" max="5" value="2">
+                </div>
+                <div class="slider-item">
+                  <div class="slider-head"><label for="risk-security">Security &amp; Compliance Exposure</label><span id="val-security">3</span></div>
+                  <input id="risk-security" type="range" min="1" max="5" value="3">
+                </div>
+                <div class="slider-item">
+                  <div class="slider-head"><label for="risk-testing">Pre-Prod Test Confidence (5=Full)</label><span id="val-testing">4</span></div>
+                  <input id="risk-testing" type="range" min="1" max="5" value="4">
+                </div>
+              </div>
+              <div class="risk-result-box">
+                <div>
+                  <span class="kpi-label">Computed CAB Risk Score</span>
+                  <div class="risk-score-row">
+                    <strong id="cab-score-val" class="risk-score-num">44</strong>
+                    <span class="risk-score-denom">/ 100</span>
+                    <span id="cab-class-badge" class="badge badge-medium">Normal Change · CAB Review</span>
+                  </div>
+                </div>
+                <button type="submit" class="btn btn-primary">Submit to CAB Queue</button>
+              </div>
+            </form>
+          </div>
+
+          <div class="card table-card">
+            <div class="panel-header pad-header">
+              <div>
+                <h2>CAB Change Request Queue</h2>
+                <p class="panel-desc">Track Normal, Standard, and Emergency changes through CAB approval.</p>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>RFC ID</th>
+                    <th>Change &amp; Service</th>
+                    <th>Risk Score</th>
+                    <th>Status</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody id="changes-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="view-problems" class="tab-panel hidden">
+        <div class="card table-card">
+          <div class="panel-header pad-header">
+            <div>
+              <h2>Known Error Database &amp; Problem Records</h2>
+              <p class="panel-desc">Root-cause investigation linking recurring incidents to permanent corrective fixes.</p>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Problem ID</th>
+                  <th>Priority</th>
+                  <th>Root Cause Hypothesis &amp; Workaround</th>
+                  <th>Linked Incidents</th>
+                  <th>Status</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody id="problems-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="app-footer">
+      <span>ITIL v4 Service Desk &amp; ITSM Portfolio Demo · Local state persisted via browser storage</span>
+      <span>SLA Targets: P1 (15m / 4h) · P2 (30m / 8h) · P3 (2h / 24h) · P4 (4h / 72h)</span>
+    </footer>
+  </div>
+
+  <div id="ticket-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="modal-title">Log New ITSM Ticket</h2>
+        <button id="btn-close-modal" class="btn-icon" type="button" aria-label="Close modal">&times;</button>
+      </div>
+      <form id="ticket-form" class="modal-form">
+        <div class="form-row">
+          <label for="t-title">Ticket Summary</label>
+          <input id="t-title" class="input-control" type="text" placeholder="e.g., SSO Token Validation Failing on Finance Portal" required>
+        </div>
+        <div class="form-grid-2">
+          <div class="form-row">
+            <label for="t-type">Record Type</label>
+            <select id="t-type" class="input-control">
+              <option value="Incident">Incident</option>
+              <option value="Service Request">Service Request</option>
+              <option value="Problem">Problem</option>
+            </select>
+          </div>
+          <div class="form-row">
+            <label for="t-priority">Severity / Priority</label>
+            <select id="t-priority" class="input-control">
+              <option value="P1">P1 — Critical (15m / 4h SLA)</option>
+              <option value="P2">P2 — High (30m / 8h SLA)</option>
+              <option value="P3" selected>P3 — Medium (2h / 24h SLA)</option>
+              <option value="P4">P4 — Low (4h / 72h SLA)</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-grid-2">
+          <div class="form-row">
+            <label for="t-service">Impacted Service / CI</label>
+            <select id="t-service" class="input-control">
+              <option value="ERP Finance Core">ERP Finance Core</option>
+              <option value="Identity &amp; SSO (IAM)">Identity &amp; SSO (IAM)</option>
+              <option value="Corporate VPN &amp; SD-WAN">Corporate VPN &amp; SD-WAN</option>
+              <option value="Cloud Kubernetes Prod">Cloud Kubernetes Prod</option>
+              <option value="Customer CRM Portal">Customer CRM Portal</option>
+            </select>
+          </div>
+          <div class="form-row">
+            <label for="t-requester">Requester / Reporter</label>
+            <input id="t-requester" class="input-control" type="text" value="Ops Monitoring" required>
+          </div>
+        </div>
+        <div class="form-row">
+          <label for="t-notes">Initial Triage Notes</label>
+          <textarea id="t-notes" class="input-control" rows="3" placeholder="Symptoms, affected business unit, or workaround..."></textarea>
+        </div>
+        <div class="modal-actions">
+          <button id="btn-cancel-modal" class="btn btn-ghost" type="button">Cancel</button>
+          <button class="btn btn-primary" type="submit">Create Ticket</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
