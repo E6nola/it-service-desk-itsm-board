@@ -4,6 +4,13 @@
 
 An interactive IT Service Management (ITSM) governance workbench built around ITIL v4 practices for Incident Management, SLA Compliance Monitoring, Change Enablement (CAB Risk Scoring), and Problem Root-Cause Tracking.
 
+## Compare two incident priorities
+
+1. In **Incidents & Requests**, filter the queue to P1 and note the response and resolution targets. Repeat with P3.
+2. Compare the targets. A P1 incident has a 15-minute response target and a 4-hour resolution target. P3 allows 2 hours and 24 hours respectively.
+3. Choose an open sample ticket and click **Move to Investigating**, then **Move to Resolved**. Check the updated status and priority breakdown.
+4. Use **Export CSV** to compare the ticket record with the queue. A resolved ticket can still have missed its deadline.
+
 ## Key Capabilities
 
 - **Incident & Service Request Queue (`P1`–`P4`)**: Priority badges, dynamic SLA response/resolution targets (`15m/4h`, `30m/8h`, `2h/24h`, `4h/72h`), and single-click status progression (`Open -> Investigating -> Resolved -> Closed`).
