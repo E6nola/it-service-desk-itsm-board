@@ -3,72 +3,77 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>ITIL v4 Service Desk, Incident SLA &amp; Change Request Portal</title>
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2312263A'/%3E%3Cpath d='M8 10h16M8 16h10M8 22h13' stroke='%23FAF8F5' stroke-width='2.5' stroke-linecap='round'/%3E%3Ccircle cx='24' cy='16' r='3' fill='%2338BDF8'/%3E%3C/svg%3E">
+  <title>Service Desk &amp; SLA Operations — ITIL v4 Portal</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23111827'/%3E%3Ccircle cx='16' cy='16' r='6' fill='none' stroke='%23ffffff' stroke-width='2.2'/%3E%3Ccircle cx='16' cy='16' r='2.2' fill='%2334D399'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <div class="app-shell">
-    <header class="topbar">
-      <div class="brand-block">
-        <div class="brand-eyebrow">ITIL v4 Enterprise Service Management</div>
-        <h1>Service Desk, SLA &amp; Change Control Portal</h1>
-        <p class="subtitle">Real-time incident triage, SLA target tracking, CAB change risk scoring, and problem root-cause governance.</p>
-      </div>
-      <div class="topbar-actions">
-        <button id="btn-open-modal" class="btn btn-primary" type="button">+ Log New Ticket</button>
-        <button id="btn-export-csv" class="btn btn-secondary" type="button">Export CSV</button>
-        <button id="btn-reset-demo" class="btn btn-ghost" type="button">Reset Demo</button>
-      </div>
-    </header>
-
-    <section class="kpi-grid" aria-label="Service Desk Key Metrics">
-      <article class="kpi-card">
-        <span class="kpi-label">Active Queue</span>
-        <strong id="kpi-active-count" class="kpi-value">0</strong>
-        <span id="kpi-active-sub" class="kpi-sub">Open &amp; Investigating</span>
-      </article>
-      <article class="kpi-card">
-        <span class="kpi-label">SLA Compliance</span>
-        <strong id="kpi-sla-rate" class="kpi-value">0%</strong>
-        <span id="kpi-sla-sub" class="kpi-sub">Meeting target window</span>
-      </article>
-      <article class="kpi-card">
-        <span class="kpi-label">P1 / P2 Critical</span>
-        <strong id="kpi-critical-count" class="kpi-value">0</strong>
-        <span id="kpi-critical-sub" class="kpi-sub">High-severity active</span>
-      </article>
-      <article class="kpi-card">
-        <span class="kpi-label">Avg Resolution</span>
-        <strong id="kpi-avg-resolution" class="kpi-value">0h</strong>
-        <span id="kpi-avg-sub" class="kpi-sub">Across resolved tickets</span>
-      </article>
-    </section>
-
-    <section class="analytics-panel card">
-      <div class="panel-header">
+  <div class="workspace">
+    <aside class="sidebar" aria-label="Primary Navigation">
+      <div class="sidebar-brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <circle cx="12" cy="12" r="8.5"></circle>
+            <path d="M12 7v5l3.2 2.2" stroke-linecap="round" stroke-linejoin="round"></path>
+          </svg>
+        </span>
         <div>
-          <h2>Live SLA Compliance &amp; Priority Distribution</h2>
-          <p class="panel-desc">Auto-recalculated across P1–P4 SLA response and resolution targets as tickets progress.</p>
-        </div>
-        <div class="sla-legend">
-          <span class="legend-item"><i class="dot dot-ok"></i> Within SLA</span>
-          <span class="legend-item"><i class="dot dot-risk"></i> At Risk</span>
-          <span class="legend-item"><i class="dot dot-breach"></i> Breached</span>
+          <span class="brand-name">DeskPulse</span>
+          <span class="brand-edition">ITIL v4 Ops</span>
         </div>
       </div>
-      <div id="sla-chart-container" class="chart-wrap"></div>
-    </section>
 
-    <nav class="tabs-bar" aria-label="ITSM Workspace Views">
-      <div class="tabs-group" role="tablist">
-        <button class="tab-btn active" role="tab" aria-selected="true" data-tab="incidents">Incidents &amp; Requests <span id="badge-incidents" class="tab-count">0</span></button>
-        <button class="tab-btn" role="tab" aria-selected="false" data-tab="changes">Change Requests (CAB) <span id="badge-changes" class="tab-count">0</span></button>
-        <button class="tab-btn" role="tab" aria-selected="false" data-tab="problems">Problem Management <span id="badge-problems" class="tab-count">0</span></button>
+      <div class="sidebar-search">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <circle cx="11" cy="11" r="7"></circle>
+          <path d="m20 20-3.5-3.5" stroke-linecap="round"></path>
+        </svg>
+        <input id="search-input" type="search" placeholder="Search ticket, CI..." aria-label="Search tickets">
       </div>
-      <div class="filter-group">
-        <input id="search-input" class="input-control" type="search" placeholder="Search ID, service, title..." aria-label="Search tickets">
-        <select id="priority-filter" class="input-control" aria-label="Filter by priority">
+
+      <nav class="sidebar-nav" role="tablist" aria-label="ITSM Workspace Views">
+        <span class="nav-group-label">Workspace</span>
+        <button class="nav-item tab-btn active" role="tab" aria-selected="true" data-tab="incidents" type="button">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+            <rect x="3" y="4" width="18" height="16" rx="3"></rect>
+            <path d="M7 9h10M7 13h6" stroke-linecap="round"></path>
+          </svg>
+          <span>Incidents &amp; Requests</span>
+          <span id="badge-incidents" class="nav-count">0</span>
+        </button>
+
+        <button class="nav-item tab-btn" role="tab" aria-selected="false" data-tab="changes" type="button">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+            <path d="M7 7h10v10" stroke-linecap="round" stroke-linejoin="round"></path>
+            <path d="M7 17 17 7" stroke-linecap="round"></path>
+          </svg>
+          <span>Change Board (CAB)</span>
+          <span id="badge-changes" class="nav-count">0</span>
+        </button>
+
+        <button class="nav-item tab-btn" role="tab" aria-selected="false" data-tab="problems" type="button">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+            <circle cx="12" cy="12" r="9"></circle>
+            <path d="M12 8v4m0 4h.01" stroke-linecap="round"></path>
+          </svg>
+          <span>Problem Records</span>
+          <span id="badge-problems" class="nav-count">0</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-section">
+        <span class="nav-group-label">Priority Quick Filter</span>
+        <div class="prio-pills" role="group" aria-label="Filter by priority">
+          <button type="button" class="prio-pill is-active" data-prio="ALL">All</button>
+          <button type="button" class="prio-pill" data-prio="P1">P1</button>
+          <button type="button" class="prio-pill" data-prio="P2">P2</button>
+          <button type="button" class="prio-pill" data-prio="P3">P3</button>
+          <button type="button" class="prio-pill" data-prio="P4">P4</button>
+        </div>
+        <select id="priority-filter" class="sr-select" aria-label="Filter by priority">
           <option value="ALL">All Priorities</option>
           <option value="P1">P1 Critical</option>
           <option value="P2">P2 High</option>
@@ -76,136 +81,252 @@
           <option value="P4">P4 Low</option>
         </select>
       </div>
-    </nav>
 
-    <main>
-      <section id="view-incidents" class="tab-panel active">
-        <div class="card table-card">
-          <div class="table-wrap">
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th>Ticket</th>
-                  <th>Priority</th>
-                  <th>Service &amp; Summary</th>
-                  <th>SLA Target &amp; Health</th>
-                  <th>Status</th>
-                  <th>Workflow Action</th>
-                </tr>
-              </thead>
-              <tbody id="incidents-tbody"></tbody>
-            </table>
-          </div>
-          <div id="incidents-empty" class="empty-state hidden">No tickets match the current filter.</div>
+      <div class="sidebar-footer">
+        <div class="sla-reference">
+          <span class="sla-ref-title">SLA Target Windows</span>
+          <div class="sla-ref-row"><span>P1 Critical</span><span>15m / 4h</span></div>
+          <div class="sla-ref-row"><span>P2 High</span><span>30m / 8h</span></div>
+          <div class="sla-ref-row"><span>P3 Medium</span><span>2h / 24h</span></div>
+          <div class="sla-ref-row"><span>P4 Low</span><span>4h / 72h</span></div>
         </div>
+        <div class="sidebar-util-actions">
+          <button id="btn-export-csv" class="util-btn" type="button">Export CSV</button>
+          <button id="btn-reset-demo" class="util-btn" type="button">Reset</button>
+        </div>
+      </div>
+    </aside>
+
+    <div class="main-canvas">
+      <header class="page-header">
+        <div class="header-greeting">
+          <h1>Service Desk Operations</h1>
+          <p class="header-sub">Incident triage, live SLA compliance tracking, and CAB change governance.</p>
+        </div>
+        <div class="header-right">
+          <span id="live-date-chip" class="date-chip">Live Operations</span>
+          <button id="btn-open-modal" class="btn btn-primary" type="button">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+              <path d="M12 5v14M5 12h14" stroke-linecap="round"></path>
+            </svg>
+            Log Ticket
+          </button>
+        </div>
+      </header>
+
+      <section class="metrics-strip" aria-label="Service Desk Key Metrics">
+        <article class="metric-tile tile-sage">
+          <div class="tile-head">
+            <span class="tile-label">SLA Compliance</span>
+            <span class="tile-arrow" aria-hidden="true">&#8599;</span>
+          </div>
+          <div class="tile-main">
+            <strong id="kpi-sla-rate" class="tile-value">0%</strong>
+            <span id="kpi-sla-sub" class="tile-pill pill-sage">Meeting target</span>
+          </div>
+          <div class="tile-meter" aria-hidden="true">
+            <div id="kpi-sla-bar" class="tile-meter-fill"></div>
+          </div>
+        </article>
+
+        <article class="metric-tile tile-peach">
+          <div class="tile-head">
+            <span class="tile-label">P1 / P2 Critical</span>
+            <span class="tile-arrow" aria-hidden="true">&#8599;</span>
+          </div>
+          <div class="tile-main">
+            <strong id="kpi-critical-count" class="tile-value">0</strong>
+            <span id="kpi-critical-sub" class="tile-pill pill-peach">High-severity active</span>
+          </div>
+          <span class="tile-foot">Response target: 15m – 30m</span>
+        </article>
+
+        <article class="metric-tile tile-neutral">
+          <div class="tile-head">
+            <span class="tile-label">Active Queue</span>
+            <span class="tile-arrow" aria-hidden="true">&#8599;</span>
+          </div>
+          <div class="tile-main">
+            <strong id="kpi-active-count" class="tile-value">0</strong>
+            <span id="kpi-active-sub" class="tile-muted">0 total records</span>
+          </div>
+          <div id="queue-spark" class="queue-spark" aria-hidden="true"></div>
+        </article>
+
+        <article class="metric-tile tile-neutral">
+          <div class="tile-head">
+            <span class="tile-label">Avg Resolution</span>
+            <span class="tile-arrow" aria-hidden="true">&#8599;</span>
+          </div>
+          <div class="tile-main">
+            <strong id="kpi-avg-resolution" class="tile-value">—</strong>
+            <span id="kpi-avg-sub" class="tile-muted">Across resolved</span>
+          </div>
+          <span class="tile-foot">Median MTTR window</span>
+        </article>
       </section>
 
-      <section id="view-changes" class="tab-panel hidden">
-        <div class="cab-layout">
-          <div class="card cab-calculator">
-            <h2>CAB Change Risk Score Calculator</h2>
-            <p class="panel-desc">Evaluate ITIL v4 change impact before scheduling into the Change Advisory Board queue.</p>
-            <form id="cab-form" class="cab-form">
-              <div class="form-row">
-                <label for="cab-title">Change Title</label>
-                <input id="cab-title" class="input-control" type="text" placeholder="e.g., Upgrade Core ERP Auth Gateway" required>
-              </div>
-              <div class="form-row">
-                <label for="cab-service">Target CI / Service</label>
-                <input id="cab-service" class="input-control" type="text" value="ERP Production Cluster" required>
-              </div>
-              <div class="slider-grid">
-                <div class="slider-item">
-                  <div class="slider-head"><label for="risk-blast">Blast Radius (Users/Systems)</label><span id="val-blast">3</span></div>
-                  <input id="risk-blast" type="range" min="1" max="5" value="3">
-                </div>
-                <div class="slider-item">
-                  <div class="slider-head"><label for="risk-rollback">Rollback Complexity</label><span id="val-rollback">2</span></div>
-                  <input id="risk-rollback" type="range" min="1" max="5" value="2">
-                </div>
-                <div class="slider-item">
-                  <div class="slider-head"><label for="risk-downtime">Expected Downtime Impact</label><span id="val-downtime">2</span></div>
-                  <input id="risk-downtime" type="range" min="1" max="5" value="2">
-                </div>
-                <div class="slider-item">
-                  <div class="slider-head"><label for="risk-security">Security &amp; Compliance Exposure</label><span id="val-security">3</span></div>
-                  <input id="risk-security" type="range" min="1" max="5" value="3">
-                </div>
-                <div class="slider-item">
-                  <div class="slider-head"><label for="risk-testing">Pre-Prod Test Confidence (5=Full)</label><span id="val-testing">4</span></div>
-                  <input id="risk-testing" type="range" min="1" max="5" value="4">
-                </div>
-              </div>
-              <div class="risk-result-box">
-                <div>
-                  <span class="kpi-label">Computed CAB Risk Score</span>
-                  <div class="risk-score-row">
-                    <strong id="cab-score-val" class="risk-score-num">44</strong>
-                    <span class="risk-score-denom">/ 100</span>
-                    <span id="cab-class-badge" class="badge badge-medium">Normal Change · CAB Review</span>
-                  </div>
-                </div>
-                <button type="submit" class="btn btn-primary">Submit to CAB Queue</button>
-              </div>
-            </form>
+      <section class="insights-grid" aria-label="SLA Distribution and Recent Operations">
+        <article class="surface-card sla-card">
+          <div class="card-head">
+            <div>
+              <h2>SLA Compliance by Priority</h2>
+              <p class="card-sub">Live breakdown across P1–P4 resolution thresholds.</p>
+            </div>
+            <div class="sla-legend">
+              <span class="legend-item"><i class="dot dot-ok"></i>Within SLA</span>
+              <span class="legend-item"><i class="dot dot-risk"></i>At Risk</span>
+              <span class="legend-item"><i class="dot dot-breach"></i>Breached</span>
+            </div>
           </div>
+          <div id="sla-chart-container" class="sla-breakdown"></div>
+        </article>
 
-          <div class="card table-card">
-            <div class="panel-header pad-header">
+        <article class="surface-card timeline-card">
+          <div class="card-head">
+            <div>
+              <h2>Operations Timeline</h2>
+              <p class="card-sub">Latest triage, resolution, and CAB events.</p>
+            </div>
+          </div>
+          <div id="ops-timeline" class="ops-timeline"></div>
+        </article>
+      </section>
+
+      <main class="workspace-views">
+        <section id="view-incidents" class="tab-panel active">
+          <div class="surface-card table-surface">
+            <div class="table-head-bar">
               <div>
-                <h2>CAB Change Request Queue</h2>
-                <p class="panel-desc">Track Normal, Standard, and Emergency changes through CAB approval.</p>
+                <h2>Active Incident &amp; Service Request Queue</h2>
+                <p class="card-sub">Advance workflow states or inspect SLA burn per ticket.</p>
+              </div>
+              <div class="mobile-controls">
+                <button class="btn btn-soft btn-sm" id="btn-export-csv-m" type="button">Export CSV</button>
+                <button class="btn btn-soft btn-sm" id="btn-reset-demo-m" type="button">Reset</button>
               </div>
             </div>
             <div class="table-wrap">
               <table class="data-table">
                 <thead>
                   <tr>
-                    <th>RFC ID</th>
-                    <th>Change &amp; Service</th>
-                    <th>Risk Score</th>
+                    <th>Ticket</th>
+                    <th>Severity</th>
+                    <th>Service &amp; Summary</th>
+                    <th>SLA Health</th>
+                    <th>Status</th>
+                    <th>Next Step</th>
+                  </tr>
+                </thead>
+                <tbody id="incidents-tbody"></tbody>
+              </table>
+            </div>
+            <div id="incidents-empty" class="empty-state hidden">No tickets match the current search or priority filter.</div>
+          </div>
+        </section>
+
+        <section id="view-changes" class="tab-panel hidden">
+          <div class="cab-layout">
+            <div class="surface-card cab-calculator">
+              <h2>CAB Change Risk Calculator</h2>
+              <p class="card-sub">Evaluate deployment blast radius, rollback complexity, and compliance exposure before CAB review.</p>
+              <form id="cab-form" class="cab-form">
+                <div class="form-row">
+                  <label for="cab-title">Change Title</label>
+                  <input id="cab-title" class="input-control" type="text" placeholder="e.g., Upgrade Core ERP Auth Gateway" required>
+                </div>
+                <div class="form-row">
+                  <label for="cab-service">Target CI / Service</label>
+                  <input id="cab-service" class="input-control" type="text" value="ERP Production Cluster" required>
+                </div>
+                <div class="slider-grid">
+                  <div class="slider-item">
+                    <div class="slider-head"><label for="risk-blast">Blast Radius</label><span id="val-blast" class="mono-val">3</span></div>
+                    <input id="risk-blast" type="range" min="1" max="5" value="3">
+                  </div>
+                  <div class="slider-item">
+                    <div class="slider-head"><label for="risk-rollback">Rollback Complexity</label><span id="val-rollback" class="mono-val">2</span></div>
+                    <input id="risk-rollback" type="range" min="1" max="5" value="2">
+                  </div>
+                  <div class="slider-item">
+                    <div class="slider-head"><label for="risk-downtime">Expected Downtime</label><span id="val-downtime" class="mono-val">2</span></div>
+                    <input id="risk-downtime" type="range" min="1" max="5" value="2">
+                  </div>
+                  <div class="slider-item">
+                    <div class="slider-head"><label for="risk-security">Security Exposure</label><span id="val-security" class="mono-val">3</span></div>
+                    <input id="risk-security" type="range" min="1" max="5" value="3">
+                  </div>
+                  <div class="slider-item">
+                    <div class="slider-head"><label for="risk-testing">Pre-Prod Confidence (5 = Full)</label><span id="val-testing" class="mono-val">4</span></div>
+                    <input id="risk-testing" type="range" min="1" max="5" value="4">
+                  </div>
+                </div>
+                <div class="risk-result-box">
+                  <div>
+                    <span class="tile-label">Computed Risk Score</span>
+                    <div class="risk-score-row">
+                      <strong id="cab-score-val" class="risk-score-num">44</strong>
+                      <span class="risk-score-denom">/ 100</span>
+                      <span id="cab-class-badge" class="badge badge-medium">Normal Change · CAB Review</span>
+                    </div>
+                  </div>
+                  <button type="submit" class="btn btn-primary">Submit RFC</button>
+                </div>
+              </form>
+            </div>
+
+            <div class="surface-card table-surface">
+              <div class="table-head-bar">
+                <div>
+                  <h2>CAB Change Request Queue</h2>
+                  <p class="card-sub">Track Standard, Normal, and Emergency RFCs through approval.</p>
+                </div>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>RFC ID</th>
+                      <th>Change &amp; Service</th>
+                      <th>Risk</th>
+                      <th>Status</th>
+                      <th>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody id="changes-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section id="view-problems" class="tab-panel hidden">
+          <div class="surface-card table-surface">
+            <div class="table-head-bar">
+              <div>
+                <h2>Known Error Database &amp; Problem Records</h2>
+                <p class="card-sub">Link recurring incidents to root-cause investigations and permanent fixes.</p>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Problem ID</th>
+                    <th>Severity</th>
+                    <th>Root Cause &amp; Workaround</th>
+                    <th>Linked Incidents</th>
                     <th>Status</th>
                     <th>Action</th>
                   </tr>
                 </thead>
-                <tbody id="changes-tbody"></tbody>
+                <tbody id="problems-tbody"></tbody>
               </table>
             </div>
           </div>
-        </div>
-      </section>
-
-      <section id="view-problems" class="tab-panel hidden">
-        <div class="card table-card">
-          <div class="panel-header pad-header">
-            <div>
-              <h2>Known Error Database &amp; Problem Records</h2>
-              <p class="panel-desc">Root-cause investigation linking recurring incidents to permanent corrective fixes.</p>
-            </div>
-          </div>
-          <div class="table-wrap">
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th>Problem ID</th>
-                  <th>Priority</th>
-                  <th>Root Cause Hypothesis &amp; Workaround</th>
-                  <th>Linked Incidents</th>
-                  <th>Status</th>
-                  <th>Action</th>
-                </tr>
-              </thead>
-              <tbody id="problems-tbody"></tbody>
-            </table>
-          </div>
-        </div>
-      </section>
-    </main>
-
-    <footer class="app-footer">
-      <span>ITIL v4 Service Desk &amp; ITSM Portfolio Demo · Local state persisted via browser storage</span>
-      <span>SLA Targets: P1 (15m / 4h) · P2 (30m / 8h) · P3 (2h / 24h) · P4 (4h / 72h)</span>
-    </footer>
+        </section>
+      </main>
+    </div>
   </div>
 
   <div id="ticket-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
@@ -259,7 +380,7 @@
           <textarea id="t-notes" class="input-control" rows="3" placeholder="Symptoms, affected business unit, or workaround..."></textarea>
         </div>
         <div class="modal-actions">
-          <button id="btn-cancel-modal" class="btn btn-ghost" type="button">Cancel</button>
+          <button id="btn-cancel-modal" class="btn btn-soft" type="button">Cancel</button>
           <button class="btn btn-primary" type="submit">Create Ticket</button>
         </div>
       </form>
