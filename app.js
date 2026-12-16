@@ -2,10 +2,10 @@
   const STORAGE_KEY = "itsm_board_state_v1";
 
   const SLA_RULES = {
-    P1: { responseMin: 15, resolutionMin: 240, label: "15m resp / 4h res" },
-    P2: { responseMin: 30, resolutionMin: 480, label: "30m resp / 8h res" },
-    P3: { responseMin: 120, resolutionMin: 1440, label: "2h resp / 24h res" },
-    P4: { responseMin: 240, resolutionMin: 4320, label: "4h resp / 72h res" }
+    P1: { responseMin: 15, resolutionMin: 240, label: "15m resp / 4h res", short: "4h res" },
+    P2: { responseMin: 30, resolutionMin: 480, label: "30m resp / 8h res", short: "8h res" },
+    P3: { responseMin: 120, resolutionMin: 1440, label: "2h resp / 24h res", short: "24h res" },
+    P4: { responseMin: 240, resolutionMin: 4320, label: "4h resp / 72h res", short: "72h res" }
   };
 
   const STATUS_FLOW = ["Open", "Investigating", "Resolved", "Closed"];
@@ -193,6 +193,18 @@
       .replace(/"/g, "&quot;");
   }
 
+  function setDateHeader() {
+    const el = document.getElementById("live-date-chip");
+    if (!el) return;
+    const now = new Date();
+    el.textContent = now.toLocaleDateString("en-US", {
+      weekday: "short",
+      month: "short",
+      day: "numeric",
+      year: "numeric"
+    });
+  }
+
   function renderKPIs() {
     const active = state.tickets.filter(t => t.status === "Open" || t.status === "Investigating");
     const criticalActive = active.filter(t => t.priority === "P1" || t.priority === "P2");
@@ -206,15 +218,32 @@
       : 0;
 
     document.getElementById("kpi-active-count").textContent = String(active.length);
-    document.getElementById("kpi-active-sub").textContent = `${total} total logged records`;
+    document.getElementById("kpi-active-sub").textContent = `${total} total logged`;
     document.getElementById("kpi-sla-rate").textContent = `${slaPct}%`;
-    document.getElementById("kpi-sla-sub").textContent = `${withinSla} of ${total} within target`;
+    document.getElementById("kpi-sla-sub").textContent = `${withinSla} of ${total} on target`;
+    const slaBar = document.getElementById("kpi-sla-bar");
+    if (slaBar) slaBar.style.width = `${slaPct}%`;
+
     document.getElementById("kpi-critical-count").textContent = String(criticalActive.length);
+    document.getElementById("kpi-critical-sub").textContent = criticalActive.length ? "Needs immediate triage" : "All clear";
     document.getElementById("kpi-avg-resolution").textContent = resolved.length ? formatMinutes(avgMin) : "—";
 
     document.getElementById("badge-incidents").textContent = String(state.tickets.length);
     document.getElementById("badge-changes").textContent = String(state.changes.length);
     document.getElementById("badge-problems").textContent = String(state.problems.length);
+
+    // Mini activity spark bars derived from ticket counts by priority + status
+    const spark = document.getElementById("queue-spark");
+    if (spark) {
+      const buckets = ["P1", "P2", "P3", "P4"].map(p => state.tickets.filter(t => t.priority === p).length);
+      const activeBuckets = ["Open", "Investigating", "Resolved", "Closed"].map(s => state.tickets.filter(t => t.status === s).length);
+      const series = [...buckets, ...activeBuckets];
+      const max = Math.max(1, ...series);
+      spark.innerHTML = series.map((val, idx) => {
+        const h = Math.max(20, Math.round((val / max) * 100));
+        return `<span class="spark-bar ${idx < 2 && val > 0 ? "is-hot" : ""}" style="height:${h}%"></span>`;
+      }).join("");
+    }
   }
 
   function renderSlaChart() {
@@ -224,14 +253,11 @@
     const compliantCount = state.tickets.filter(t => getSlaHealth(t).code !== "breach").length;
     const overallPct = Math.round((compliantCount / total) * 100);
 
-    const width = 880;
-    const height = 165;
-    const radius = 50;
+    const radius = 44;
     const circ = 2 * Math.PI * radius;
     const dash = (overallPct / 100) * circ;
 
-    let barsSvg = "";
-    priorities.forEach((p, idx) => {
+    const rowsHtml = priorities.map(p => {
       const subset = state.tickets.filter(t => t.priority === p);
       const ok = subset.filter(t => getSlaHealth(t).code === "ok").length;
       const risk = subset.filter(t => getSlaHealth(t).code === "risk").length;
@@ -239,36 +265,71 @@
       const pTotal = subset.length;
       const pPct = pTotal ? Math.round(((ok + risk) / pTotal) * 100) : 100;
 
-      const y = 26 + idx * 33;
-      const barX = 280;
-      const barW = 470;
-      const okW = pTotal ? (ok / pTotal) * barW : barW;
-      const riskW = pTotal ? (risk / pTotal) * barW : 0;
-      const breachW = pTotal ? (breach / pTotal) * barW : 0;
+      const okPct = pTotal ? (ok / pTotal) * 100 : 100;
+      const riskPct = pTotal ? (risk / pTotal) * 100 : 0;
+      const breachPct = pTotal ? (breach / pTotal) * 100 : 0;
 
-      barsSvg += `
-        <text x="210" y="${y + 13}" font-size="12" font-weight="700" fill="#12263A">${p} (${pTotal})</text>
-        <text x="270" y="${y + 13}" text-anchor="end" font-size="11" fill="#526375">${SLA_RULES[p].label.split("/")[1].trim()}</text>
-        <rect x="${barX}" y="${y}" width="${barW}" height="16" rx="4" fill="#F3EFEA"/>
-        ${okW > 0 ? `<rect x="${barX}" y="${y}" width="${okW}" height="16" rx="4" fill="#0F766E"/>` : ""}
-        ${riskW > 0 ? `<rect x="${barX + okW}" y="${y}" width="${riskW}" height="16" fill="#B45309"/>` : ""}
-        ${breachW > 0 ? `<rect x="${barX + okW + riskW}" y="${y}" width="${breachW}" height="16" rx="2" fill="#B91C1C"/>` : ""}
-        <text x="${barX + barW + 12}" y="${y + 13}" font-size="12" font-family="ui-monospace, monospace" font-weight="700" fill="#12263A">${pTotal ? pPct + "%" : "100%"}</text>
+      return `
+        <div class="sla-row">
+          <div class="sla-row-prio">${p} <span>(${pTotal})</span></div>
+          <div class="sla-row-target">${SLA_RULES[p].short}</div>
+          <div class="sla-track" role="img" aria-label="${p}: ${pPct}% compliant">
+            ${okPct > 0 ? `<div class="sla-seg-ok" style="width:${okPct.toFixed(1)}%"></div>` : ""}
+            ${riskPct > 0 ? `<div class="sla-seg-risk" style="width:${riskPct.toFixed(1)}%"></div>` : ""}
+            ${breachPct > 0 ? `<div class="sla-seg-breach" style="width:${breachPct.toFixed(1)}%"></div>` : ""}
+          </div>
+          <div class="sla-row-pct">${pPct}%</div>
+        </div>
       `;
-    });
+    }).join("");
 
     container.innerHTML = `
-      <svg viewBox="0 0 ${width} ${height}" role="img" aria-label="Live SLA Compliance Chart">
-        <circle cx="95" cy="82" r="${radius}" fill="none" stroke="#E2DDD5" stroke-width="12"/>
-        <circle cx="95" cy="82" r="${radius}" fill="none" stroke="#16587B" stroke-width="12"
-          stroke-dasharray="${dash.toFixed(1)} ${circ.toFixed(1)}"
-          stroke-linecap="round" transform="rotate(-90 95 82)"/>
-        <text x="95" y="79" text-anchor="middle" font-size="22" font-weight="700" font-family="ui-monospace, monospace" fill="#12263A">${overallPct}%</text>
-        <text x="95" y="98" text-anchor="middle" font-size="10.5" font-weight="600" fill="#526375">SLA TARGET</text>
-        <line x1="185" y1="16" x2="185" y2="150" stroke="#E2DDD5" stroke-width="1"/>
-        ${barsSvg}
-      </svg>
+      <div class="sla-donut-wrap">
+        <svg viewBox="0 0 112 112" role="img" aria-label="Overall SLA Compliance ${overallPct}%">
+          <circle cx="56" cy="56" r="${radius}" fill="none" stroke="#edf0f5" stroke-width="10"/>
+          <circle cx="56" cy="56" r="${radius}" fill="none" stroke="#16a34a" stroke-width="10"
+            stroke-dasharray="${dash.toFixed(1)} ${circ.toFixed(1)}"
+            stroke-linecap="round" transform="rotate(-90 56 56)"/>
+          <text x="56" y="54" text-anchor="middle" font-size="22" font-weight="700" font-family="Plus Jakarta Sans, sans-serif" fill="#131720">${overallPct}%</text>
+          <text x="56" y="71" text-anchor="middle" font-size="10" font-weight="600" fill="#8892a4">ON TARGET</text>
+        </svg>
+      </div>
+      <div class="sla-rows">${rowsHtml}</div>
     `;
+  }
+
+  function renderTimeline() {
+    const container = document.getElementById("ops-timeline");
+    if (!container) return;
+    const recentTickets = state.tickets.slice(0, 3).map(t => {
+      const sla = getSlaHealth(t);
+      return {
+        dot: `is-${sla.code}`,
+        title: `${t.id} · ${t.title}`,
+        meta: `${t.service} · ${formatMinutes(t.elapsedMin)} elapsed`,
+        status: t.status
+      };
+    });
+    const pendingCab = state.changes[0]
+      ? [{
+          dot: "is-info",
+          title: `${state.changes[0].id} · ${state.changes[0].title}`,
+          meta: `CAB Risk ${state.changes[0].riskScore}/100`,
+          status: state.changes[0].status
+        }]
+      : [];
+
+    const items = [...recentTickets, ...pendingCab];
+    container.innerHTML = items.map(item => `
+      <div class="timeline-item">
+        <span class="tl-dot ${item.dot}" aria-hidden="true"></span>
+        <div class="tl-body">
+          <div class="tl-title">${escapeHtml(item.title)}</div>
+          <div class="tl-meta">${escapeHtml(item.meta)}</div>
+        </div>
+        <span class="tl-status">${escapeHtml(item.status)}</span>
+      </div>
+    `).join("");
   }
 
   function renderIncidents() {
@@ -299,7 +360,7 @@
       const nextIdx = STATUS_FLOW.indexOf(t.status) + 1;
       const nextStatus = nextIdx < STATUS_FLOW.length ? STATUS_FLOW[nextIdx] : null;
       const statusClass = `status-${t.status.toLowerCase()}`;
-      const barColor = sla.code === "breach" ? "#B91C1C" : (sla.code === "risk" ? "#B45309" : "#0F766E");
+      const barColor = sla.code === "breach" ? "#dc2626" : (sla.code === "risk" ? "#d97706" : "#16a34a");
 
       return `
         <tr data-ticket-id="${escapeHtml(t.id)}">
@@ -310,17 +371,17 @@
           <td><span class="badge badge-${t.priority.toLowerCase()}">${escapeHtml(t.priority)}</span></td>
           <td>
             <div class="ticket-title">${escapeHtml(t.title)}</div>
-            <div class="ticket-notes">${escapeHtml(t.service)} — ${escapeHtml(t.notes || "No triage notes.")}</div>
+            <div class="ticket-notes">${escapeHtml(t.service)} · ${escapeHtml(t.notes || "No triage notes.")}</div>
           </td>
           <td>
             <div><span class="badge badge-${sla.code}">${sla.label}</span> <span class="ticket-meta">${formatMinutes(t.elapsedMin)}</span></div>
-            <div class="ticket-meta">Target: ${rule.label}</div>
+            <div class="ticket-meta">${rule.label}</div>
             <div class="sla-bar-bg"><div class="sla-bar-fill" style="width:${sla.pct}%;background:${barColor}"></div></div>
           </td>
           <td><span class="status-pill ${statusClass}">${escapeHtml(t.status)}</span></td>
           <td>
             ${nextStatus
-              ? `<button class="btn btn-secondary btn-sm btn-advance" data-id="${escapeHtml(t.id)}" type="button">Move to ${nextStatus}</button>`
+              ? `<button class="btn btn-soft btn-sm btn-advance" data-id="${escapeHtml(t.id)}" type="button">Move to ${nextStatus}</button>`
               : `<span class="ticket-meta">Completed</span>`
             }
           </td>
@@ -349,7 +410,7 @@
           <td><span class="status-pill ${statusCls}">${escapeHtml(c.status)}</span></td>
           <td>
             ${nextAction
-              ? `<button class="btn btn-secondary btn-sm btn-change-advance" data-id="${escapeHtml(c.id)}" type="button">${nextAction}</button>`
+              ? `<button class="btn btn-soft btn-sm btn-change-advance" data-id="${escapeHtml(c.id)}" type="button">${nextAction}</button>`
               : `<span class="ticket-meta">Closed</span>`
             }
           </td>
@@ -375,7 +436,7 @@
           <td><span class="status-pill ${statusCls}">${escapeHtml(p.status)}</span></td>
           <td>
             ${next
-              ? `<button class="btn btn-secondary btn-sm btn-problem-advance" data-id="${escapeHtml(p.id)}" type="button">${next}</button>`
+              ? `<button class="btn btn-soft btn-sm btn-problem-advance" data-id="${escapeHtml(p.id)}" type="button">${next}</button>`
               : `<span class="ticket-meta">Closed</span>`
             }
           </td>
@@ -434,6 +495,7 @@
   function renderAll() {
     renderKPIs();
     renderSlaChart();
+    renderTimeline();
     renderIncidents();
     renderChanges();
     renderProblems();
@@ -459,9 +521,24 @@
     URL.revokeObjectURL(url);
   }
 
-  // Event wiring
+  function resetDemo() {
+    state = getDefaultState();
+    saveState();
+    renderAll();
+  }
+
   document.querySelectorAll(".tab-btn").forEach(btn => {
     btn.addEventListener("click", () => setTab(btn.dataset.tab));
+  });
+
+  document.querySelectorAll(".prio-pill").forEach(pill => {
+    pill.addEventListener("click", () => {
+      document.querySelectorAll(".prio-pill").forEach(p => p.classList.remove("is-active"));
+      pill.classList.add("is-active");
+      document.getElementById("priority-filter").value = pill.dataset.prio;
+      renderIncidents();
+      if (state.activeTab !== "incidents") setTab("incidents");
+    });
   });
 
   document.getElementById("search-input").addEventListener("input", renderIncidents);
@@ -510,6 +587,12 @@
   }
   document.getElementById("btn-close-modal").addEventListener("click", closeModal);
   document.getElementById("btn-cancel-modal").addEventListener("click", closeModal);
+  modal.addEventListener("click", e => {
+    if (e.target === modal) closeModal();
+  });
+  document.addEventListener("keydown", e => {
+    if (e.key === "Escape") closeModal();
+  });
 
   document.getElementById("ticket-form").addEventListener("submit", e => {
     e.preventDefault();
@@ -581,12 +664,13 @@
   });
 
   document.getElementById("btn-export-csv").addEventListener("click", exportCsv);
-  document.getElementById("btn-reset-demo").addEventListener("click", () => {
-    state = getDefaultState();
-    saveState();
-    renderAll();
-  });
+  document.getElementById("btn-reset-demo").addEventListener("click", resetDemo);
+  const expM = document.getElementById("btn-export-csv-m");
+  const rstM = document.getElementById("btn-reset-demo-m");
+  if (expM) expM.addEventListener("click", exportCsv);
+  if (rstM) rstM.addEventListener("click", resetDemo);
 
+  setDateHeader();
   computeCabRisk();
   renderAll();
 })();
