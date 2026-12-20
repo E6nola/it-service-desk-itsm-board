@@ -2,13 +2,17 @@
   const STORAGE_KEY = "itsm_board_state_v1";
 
   const SLA_RULES = {
-    P1: { responseMin: 15, resolutionMin: 240, label: "15m resp / 4h res", short: "4h res" },
-    P2: { responseMin: 30, resolutionMin: 480, label: "30m resp / 8h res", short: "8h res" },
-    P3: { responseMin: 120, resolutionMin: 1440, label: "2h resp / 24h res", short: "24h res" },
-    P4: { responseMin: 240, resolutionMin: 4320, label: "4h resp / 72h res", short: "72h res" }
+    P1: { responseMin: 15, resolutionMin: 240, label: "15m resp / 4h res", short: "4h target" },
+    P2: { responseMin: 30, resolutionMin: 480, label: "30m resp / 8h res", short: "8h target" },
+    P3: { responseMin: 120, resolutionMin: 1440, label: "2h resp / 24h res", short: "24h target" },
+    P4: { responseMin: 240, resolutionMin: 4320, label: "4h resp / 72h res", short: "72h target" }
   };
 
   const STATUS_FLOW = ["Open", "Investigating", "Resolved", "Closed"];
+
+  let activePriority = "ALL";
+  let railMode = "stream";
+  let feedbackTimer = null;
 
   function getDefaultState() {
     return {
@@ -131,7 +135,7 @@
           id: "PRB-201",
           priority: "P1",
           title: "Recurring DB Deadlocks During End-of-Day Ledger Consolidation",
-          workaround: "Serialize batch worker threads to concurrency=2 during 17:00–18:00 window.",
+          workaround: "Serialize batch worker threads to concurrency=2 during 17:00-18:00 window.",
           linkedIncidents: ["INC-1041", "INC-0998"],
           status: "Investigating"
         },
@@ -154,7 +158,9 @@
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
-        if (parsed && Array.isArray(parsed.tickets)) return parsed;
+        if (parsed && Array.isArray(parsed.tickets) && Array.isArray(parsed.changes) && Array.isArray(parsed.problems)) {
+          return parsed;
+        }
       }
     } catch (_) {}
     return getDefaultState();
@@ -169,20 +175,44 @@
   function getSlaHealth(ticket) {
     const rule = SLA_RULES[ticket.priority] || SLA_RULES.P3;
     const ratio = ticket.elapsedMin / rule.resolutionMin;
+    const diffMin = rule.resolutionMin - ticket.elapsedMin;
+
     if (ratio > 1) {
-      return { code: "breach", label: "Breached", pct: 100, ratio };
+      return {
+        code: "breach",
+        label: "Breached",
+        pct: 100,
+        ratio,
+        remainingText: `${formatMinutes(Math.abs(diffMin))} overdue`
+      };
     }
-    if (ratio >= 0.75 && (ticket.status === "Open" || ticket.status === "Investigating")) {
-      return { code: "risk", label: "At Risk", pct: Math.round(ratio * 100), ratio };
+
+    const isOpen = ticket.status === "Open" || ticket.status === "Investigating";
+    if (ratio >= 0.75 && isOpen) {
+      return {
+        code: "risk",
+        label: "At Risk",
+        pct: Math.round(ratio * 100),
+        ratio,
+        remainingText: `${formatMinutes(diffMin)} left`
+      };
     }
-    return { code: "ok", label: "Within SLA", pct: Math.min(100, Math.round(ratio * 100)), ratio };
+
+    return {
+      code: "ok",
+      label: "Within SLA",
+      pct: Math.min(100, Math.round(ratio * 100)),
+      ratio,
+      remainingText: isOpen ? `${formatMinutes(diffMin)} left` : "Met target"
+    };
   }
 
   function formatMinutes(min) {
-    if (min < 60) return `${min}m`;
-    const h = Math.floor(min / 60);
-    const m = min % 60;
-    return m ? `${h}h ${m}m` : `${h}h`;
+    const safe = Math.max(0, Math.round(min));
+    if (safe < 60) return `${safe}m`;
+    const h = Math.floor(safe / 60);
+    const m = safe % 60;
+    return m ? `${h}h ${String(m).padStart(2, "0")}m` : `${h}h`;
   }
 
   function escapeHtml(str) {
@@ -191,6 +221,17 @@
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;");
+  }
+
+  function announce(message) {
+    const bar = document.getElementById("live-feedback");
+    if (!bar) return;
+    bar.textContent = message;
+    bar.classList.add("is-visible");
+    if (feedbackTimer) clearTimeout(feedbackTimer);
+    feedbackTimer = setTimeout(() => {
+      bar.classList.remove("is-visible");
+    }, 2800);
   }
 
   function setDateHeader() {
@@ -206,10 +247,12 @@
   }
 
   function renderKPIs() {
+    const total = state.tickets.length;
     const active = state.tickets.filter(t => t.status === "Open" || t.status === "Investigating");
     const criticalActive = active.filter(t => t.priority === "P1" || t.priority === "P2");
-    const total = state.tickets.length;
     const withinSla = state.tickets.filter(t => getSlaHealth(t).code !== "breach").length;
+    const atRiskCount = state.tickets.filter(t => getSlaHealth(t).code === "risk").length;
+    const breachCount = total - withinSla;
     const slaPct = total ? Math.round((withinSla / total) * 100) : 100;
 
     const resolved = state.tickets.filter(t => t.status === "Resolved" || t.status === "Closed");
@@ -217,135 +260,202 @@
       ? Math.round(resolved.reduce((acc, t) => acc + t.elapsedMin, 0) / resolved.length)
       : 0;
 
-    document.getElementById("kpi-active-count").textContent = String(active.length);
-    document.getElementById("kpi-active-sub").textContent = `${total} total logged`;
-    document.getElementById("kpi-sla-rate").textContent = `${slaPct}%`;
-    document.getElementById("kpi-sla-sub").textContent = `${withinSla} of ${total} on target`;
-    const slaBar = document.getElementById("kpi-sla-bar");
-    if (slaBar) slaBar.style.width = `${slaPct}%`;
+    const pendingCab = state.changes.filter(c => c.status === "CAB Review").length;
+
+    const slaRateEl = document.getElementById("kpi-sla-rate");
+    const slaTagEl = document.getElementById("kpi-sla-tag");
+    const slaSubEl = document.getElementById("kpi-sla-sub");
+
+    slaRateEl.textContent = `${slaPct}%`;
+    slaSubEl.textContent = `${withinSla} of ${total} tickets within resolution target`;
+
+    if (slaPct < 80) {
+      slaTagEl.textContent = "BREACH ALERT";
+      slaTagEl.classList.add("is-breach");
+    } else if (atRiskCount > 0 || breachCount > 0) {
+      slaTagEl.textContent = "SLA WATCH";
+      slaTagEl.classList.remove("is-breach");
+    } else {
+      slaTagEl.textContent = "SLA HEALTHY";
+      slaTagEl.classList.remove("is-breach");
+    }
 
     document.getElementById("kpi-critical-count").textContent = String(criticalActive.length);
-    document.getElementById("kpi-critical-sub").textContent = criticalActive.length ? "Needs immediate triage" : "All clear";
-    document.getElementById("kpi-avg-resolution").textContent = resolved.length ? formatMinutes(avgMin) : "—";
+    document.getElementById("kpi-critical-sub").textContent = criticalActive.length
+      ? "Immediate 15m to 30m triage"
+      : "No active P1 or P2 tickets";
 
-    document.getElementById("badge-incidents").textContent = String(state.tickets.length);
+    document.getElementById("kpi-avg-resolution").textContent = resolved.length ? formatMinutes(avgMin) : "0m";
+    document.getElementById("kpi-avg-sub").textContent = resolved.length
+      ? `${resolved.length} resolved · ${active.length} active`
+      : "No resolved records yet";
+
+    document.getElementById("kpi-cab-count").textContent = String(pendingCab);
+    document.getElementById("kpi-active-sub").textContent = `${state.changes.length} RFCs · ${active.length} open tickets`;
+
+    document.getElementById("badge-incidents").textContent = String(total);
     document.getElementById("badge-changes").textContent = String(state.changes.length);
     document.getElementById("badge-problems").textContent = String(state.problems.length);
 
-    // Mini activity spark bars derived from ticket counts by priority + status
-    const spark = document.getElementById("queue-spark");
-    if (spark) {
-      const buckets = ["P1", "P2", "P3", "P4"].map(p => state.tickets.filter(t => t.priority === p).length);
-      const activeBuckets = ["Open", "Investigating", "Resolved", "Closed"].map(s => state.tickets.filter(t => t.status === s).length);
-      const series = [...buckets, ...activeBuckets];
-      const max = Math.max(1, ...series);
-      spark.innerHTML = series.map((val, idx) => {
-        const h = Math.max(20, Math.round((val / max) * 100));
-        return `<span class="spark-bar ${idx < 2 && val > 0 ? "is-hot" : ""}" style="height:${h}%"></span>`;
-      }).join("");
-    }
+    // Sync Tri-Band Noir Posture Slab
+    document.getElementById("slab-within").textContent = `${withinSla} / ${total}`;
+    document.getElementById("slab-alerts").textContent = `${atRiskCount} Risk · ${breachCount} Breach`;
+    document.getElementById("slab-open").textContent = `${active.length} Open · ${pendingCab} CAB`;
+    document.getElementById("slab-sla-pct").textContent = `${slaPct}%`;
   }
 
-  function renderSlaChart() {
-    const container = document.getElementById("sla-chart-container");
+  function renderProportionalTapeAndMatrix() {
+    const tapeEl = document.getElementById("sla-proportional-tape");
+    const summaryEl = document.getElementById("sla-tape-summary");
+    const matrixEl = document.getElementById("prio-sla-matrix");
+
+    const total = state.tickets.length;
+    let breached = 0;
+    let activeEscalated = 0;
+    let queued = 0;
+    let resolvedClean = 0;
+
+    state.tickets.forEach(t => {
+      const sla = getSlaHealth(t);
+      if (sla.code === "breach") {
+        breached += 1;
+      } else if (t.status === "Resolved" || t.status === "Closed") {
+        resolvedClean += 1;
+      } else if (t.status === "Investigating" || sla.code === "risk") {
+        activeEscalated += 1;
+      } else {
+        queued += 1;
+      }
+    });
+
+    const segments = [
+      { key: "resolved", label: "Resolved", count: resolvedClean, cls: "tape-seg-resolved" },
+      { key: "active", label: "Active", count: activeEscalated, cls: "tape-seg-active" },
+      { key: "queued", label: "Queued", count: queued, cls: "tape-seg-queued" },
+      { key: "breach", label: "Breach", count: breached, cls: "tape-seg-breach" }
+    ].filter(s => s.count > 0);
+
+    if (!total) {
+      tapeEl.innerHTML = `<div class="tape-seg tape-seg-queued" style="width:100%">No active records</div>`;
+      tapeEl.setAttribute("aria-label", "No tickets logged");
+      summaryEl.textContent = "No tickets currently logged.";
+    } else {
+      tapeEl.innerHTML = segments.map(seg => {
+        const pct = Math.round((seg.count / total) * 100);
+        const exactWidth = (seg.count / total) * 100;
+        const caption = exactWidth >= 18 ? `${seg.label} ${pct}%` : `${pct}%`;
+        return `<div class="tape-seg ${seg.cls}" style="width:${exactWidth.toFixed(2)}%" title="${seg.label}: ${seg.count} (${pct}%)">${caption}</div>`;
+      }).join("");
+
+      const summaryText = segments
+        .map(seg => `${seg.label}: ${seg.count} (${Math.round((seg.count / total) * 100)}%)`)
+        .join(", ");
+      tapeEl.setAttribute("aria-label", `SLA portfolio composition: ${summaryText}`);
+      summaryEl.textContent = `SLA portfolio breakdown across ${total} records: ${summaryText}.`;
+    }
+
     const priorities = ["P1", "P2", "P3", "P4"];
-    const total = state.tickets.length || 1;
-    const compliantCount = state.tickets.filter(t => getSlaHealth(t).code !== "breach").length;
-    const overallPct = Math.round((compliantCount / total) * 100);
-
-    const radius = 44;
-    const circ = 2 * Math.PI * radius;
-    const dash = (overallPct / 100) * circ;
-
-    const rowsHtml = priorities.map(p => {
+    matrixEl.innerHTML = priorities.map(p => {
       const subset = state.tickets.filter(t => t.priority === p);
+      const count = subset.length;
       const ok = subset.filter(t => getSlaHealth(t).code === "ok").length;
       const risk = subset.filter(t => getSlaHealth(t).code === "risk").length;
       const breach = subset.filter(t => getSlaHealth(t).code === "breach").length;
-      const pTotal = subset.length;
-      const pPct = pTotal ? Math.round(((ok + risk) / pTotal) * 100) : 100;
+      const compliantPct = count ? Math.round(((ok + risk) / count) * 100) : 100;
 
-      const okPct = pTotal ? (ok / pTotal) * 100 : 100;
-      const riskPct = pTotal ? (risk / pTotal) * 100 : 0;
-      const breachPct = pTotal ? (breach / pTotal) * 100 : 0;
+      const okW = count ? (ok / count) * 100 : 100;
+      const riskW = count ? (risk / count) * 100 : 0;
+      const breachW = count ? (breach / count) * 100 : 0;
 
       return `
-        <div class="sla-row">
-          <div class="sla-row-prio">${p} <span>(${pTotal})</span></div>
-          <div class="sla-row-target">${SLA_RULES[p].short}</div>
-          <div class="sla-track" role="img" aria-label="${p}: ${pPct}% compliant">
-            ${okPct > 0 ? `<div class="sla-seg-ok" style="width:${okPct.toFixed(1)}%"></div>` : ""}
-            ${riskPct > 0 ? `<div class="sla-seg-risk" style="width:${riskPct.toFixed(1)}%"></div>` : ""}
-            ${breachPct > 0 ? `<div class="sla-seg-breach" style="width:${breachPct.toFixed(1)}%"></div>` : ""}
+        <div class="prio-sla-cell">
+          <div class="prio-cell-head">
+            <span class="prio-code">${p}</span>
+            <span class="prio-pct">${compliantPct}%</span>
           </div>
-          <div class="sla-row-pct">${pPct}%</div>
+          <div class="prio-bar-track" role="img" aria-label="${p} compliance ${compliantPct} percent across ${count} records">
+            ${okW > 0 ? `<div class="prio-bar-ok" style="width:${okW.toFixed(1)}%"></div>` : ""}
+            ${riskW > 0 ? `<div class="prio-bar-risk" style="width:${riskW.toFixed(1)}%"></div>` : ""}
+            ${breachW > 0 ? `<div class="prio-bar-breach" style="width:${breachW.toFixed(1)}%"></div>` : ""}
+          </div>
+          <div class="prio-meta-line">
+            <span>${SLA_RULES[p].short}</span>
+            <span>${count} ${count === 1 ? "ticket" : "tickets"}</span>
+          </div>
         </div>
       `;
     }).join("");
-
-    container.innerHTML = `
-      <div class="sla-donut-wrap">
-        <svg viewBox="0 0 112 112" role="img" aria-label="Overall SLA Compliance ${overallPct}%">
-          <circle cx="56" cy="56" r="${radius}" fill="none" stroke="#edf0f5" stroke-width="10"/>
-          <circle cx="56" cy="56" r="${radius}" fill="none" stroke="#16a34a" stroke-width="10"
-            stroke-dasharray="${dash.toFixed(1)} ${circ.toFixed(1)}"
-            stroke-linecap="round" transform="rotate(-90 56 56)"/>
-          <text x="56" y="54" text-anchor="middle" font-size="22" font-weight="700" font-family="Plus Jakarta Sans, sans-serif" fill="#131720">${overallPct}%</text>
-          <text x="56" y="71" text-anchor="middle" font-size="10" font-weight="600" fill="#8892a4">ON TARGET</text>
-        </svg>
-      </div>
-      <div class="sla-rows">${rowsHtml}</div>
-    `;
   }
 
   function renderTimeline() {
     const container = document.getElementById("ops-timeline");
     if (!container) return;
+
     const recentTickets = state.tickets.slice(0, 3).map(t => {
       const sla = getSlaHealth(t);
+      const isRisk = sla.code === "risk";
+      const isBreach = sla.code === "breach";
       return {
+        targetTab: "incidents",
         dot: `is-${sla.code}`,
         title: `${t.id} · ${t.title}`,
-        meta: `${t.service} · ${formatMinutes(t.elapsedMin)} elapsed`,
-        status: t.status
+        meta: `${t.priority} · ${t.service} · ${formatMinutes(t.elapsedMin)} elapsed`,
+        status: isBreach ? "Breached" : (isRisk ? "At Risk" : t.status),
+        statusTone: isBreach ? "is-breach" : (isRisk ? "is-solar" : "")
       };
     });
-    const pendingCab = state.changes[0]
-      ? [{
-          dot: "is-info",
-          title: `${state.changes[0].id} · ${state.changes[0].title}`,
-          meta: `CAB Risk ${state.changes[0].riskScore}/100`,
-          status: state.changes[0].status
-        }]
-      : [];
 
-    const items = [...recentTickets, ...pendingCab];
+    const pendingChanges = state.changes
+      .filter(c => c.status !== "Implemented")
+      .slice(0, 1)
+      .map(c => ({
+        targetTab: "changes",
+        dot: "is-cab",
+        title: `${c.id} · ${c.title}`,
+        meta: `CAB Risk ${c.riskScore}/100 · ${c.service}`,
+        status: c.status,
+        statusTone: c.status === "CAB Review" ? "is-solar" : ""
+      }));
+
+    const items = [...recentTickets, ...pendingChanges];
+
+    if (!items.length) {
+      container.innerHTML = `<p class="tl-meta">No live operations events recorded.</p>`;
+      return;
+    }
+
     container.innerHTML = items.map(item => `
-      <div class="timeline-item">
+      <button type="button" class="timeline-row" data-jump-tab="${item.targetTab}">
         <span class="tl-dot ${item.dot}" aria-hidden="true"></span>
-        <div class="tl-body">
-          <div class="tl-title">${escapeHtml(item.title)}</div>
-          <div class="tl-meta">${escapeHtml(item.meta)}</div>
-        </div>
-        <span class="tl-status">${escapeHtml(item.status)}</span>
-      </div>
+        <span>
+          <span class="tl-title" style="display:block">${escapeHtml(item.title)}</span>
+          <span class="tl-meta" style="display:block">${escapeHtml(item.meta)}</span>
+        </span>
+        <span class="tl-status ${item.statusTone}">${escapeHtml(item.status)}</span>
+      </button>
     `).join("");
   }
 
   function renderIncidents() {
-    const query = document.getElementById("search-input").value.trim().toLowerCase();
-    const prio = document.getElementById("priority-filter").value;
+    const query = (document.getElementById("search-input").value || "").trim().toLowerCase();
     const tbody = document.getElementById("incidents-tbody");
     const emptyEl = document.getElementById("incidents-empty");
+    const countLabel = document.getElementById("incidents-count-label");
 
     const filtered = state.tickets.filter(t => {
-      if (prio !== "ALL" && t.priority !== prio) return false;
+      if (activePriority !== "ALL" && activePriority !== "CAB" && t.priority !== activePriority) {
+        return false;
+      }
       if (query) {
-        const hay = `${t.id} ${t.title} ${t.service} ${t.requester} ${t.type}`.toLowerCase();
+        const hay = `${t.id} ${t.title} ${t.service} ${t.requester} ${t.type} ${t.notes || ""}`.toLowerCase();
         if (!hay.includes(query)) return false;
       }
       return true;
     });
+
+    if (countLabel) {
+      countLabel.textContent = `${filtered.length} of ${state.tickets.length} records`;
+    }
 
     if (!filtered.length) {
       tbody.innerHTML = "";
@@ -354,36 +464,58 @@
     }
 
     emptyEl.classList.add("hidden");
-    tbody.innerHTML = filtered.map(t => {
+    tbody.innerHTML = filtered.map((t, index) => {
       const sla = getSlaHealth(t);
-      const rule = SLA_RULES[t.priority];
+      const rule = SLA_RULES[t.priority] || SLA_RULES.P3;
       const nextIdx = STATUS_FLOW.indexOf(t.status) + 1;
       const nextStatus = nextIdx < STATUS_FLOW.length ? STATUS_FLOW[nextIdx] : null;
-      const statusClass = `status-${t.status.toLowerCase()}`;
-      const barColor = sla.code === "breach" ? "#dc2626" : (sla.code === "risk" ? "#d97706" : "#16a34a");
+      const rowNum = String(index + 1).padStart(2, "0");
+
+      const isAttention = sla.code === "risk" || sla.code === "breach";
+      const dotClass = sla.code === "breach"
+        ? "dot-breach"
+        : (sla.code === "risk" ? "dot-active" : "dot-nominal");
+
+      const statusDot = t.status === "Investigating"
+        ? "dot-active"
+        : (t.status === "Open" ? "dot-queued" : "dot-nominal");
 
       return `
-        <tr data-ticket-id="${escapeHtml(t.id)}">
-          <td>
-            <div class="ticket-id">${escapeHtml(t.id)}</div>
+        <tr class="${isAttention ? "is-attention" : ""}" data-ticket-id="${escapeHtml(t.id)}">
+          <td class="col-record" data-label="Record">
+            <div class="row-index-cell">
+              <span class="row-num">${rowNum}</span>
+              <span class="ticket-id">${escapeHtml(t.id)}</span>
+              <span class="sn-stamp stamp-${t.priority.toLowerCase()}">${escapeHtml(t.priority)}</span>
+            </div>
             <div class="ticket-meta">${escapeHtml(t.type)} · ${escapeHtml(t.requester)}</div>
           </td>
-          <td><span class="badge badge-${t.priority.toLowerCase()}">${escapeHtml(t.priority)}</span></td>
-          <td>
+          <td class="col-summary" data-label="Summary">
             <div class="ticket-title">${escapeHtml(t.title)}</div>
-            <div class="ticket-notes">${escapeHtml(t.service)} · ${escapeHtml(t.notes || "No triage notes.")}</div>
+            <div class="ticket-notes">${escapeHtml(t.service)} · ${escapeHtml(t.notes || "No triage notes logged.")}</div>
           </td>
-          <td>
-            <div><span class="badge badge-${sla.code}">${sla.label}</span> <span class="ticket-meta">${formatMinutes(t.elapsedMin)}</span></div>
-            <div class="ticket-meta">${rule.label}</div>
-            <div class="sla-bar-bg"><div class="sla-bar-fill" style="width:${sla.pct}%;background:${barColor}"></div></div>
+          <td class="col-sla" data-label="SLA Health">
+            <div class="status-inline ${sla.code === "breach" ? "is-breach" : ""}">
+              <span class="status-dot ${dotClass}" aria-hidden="true"></span>
+              <span>${sla.label}</span>
+            </div>
+            <div class="sla-window-line">${formatMinutes(t.elapsedMin)} · ${sla.remainingText}</div>
+            <div class="sla-window-line">${rule.label}</div>
+            <div class="sla-burn-track" aria-hidden="true">
+              <div class="sla-burn-fill burn-${sla.code}" style="width:${sla.pct}%"></div>
+            </div>
           </td>
-          <td><span class="status-pill ${statusClass}">${escapeHtml(t.status)}</span></td>
-          <td>
-            ${nextStatus
-              ? `<button class="btn btn-soft btn-sm btn-advance" data-id="${escapeHtml(t.id)}" type="button">Move to ${nextStatus}</button>`
-              : `<span class="ticket-meta">Completed</span>`
-            }
+          <td class="col-workflow" data-label="Workflow">
+            <div class="workflow-stack">
+              <div class="status-inline">
+                <span class="status-dot ${statusDot}" aria-hidden="true"></span>
+                <span>${escapeHtml(t.status)}</span>
+              </div>
+              ${nextStatus
+                ? `<button class="btn-hairline btn-advance" data-id="${escapeHtml(t.id)}" type="button">Move to ${nextStatus}</button>`
+                : `<span class="ticket-meta">Completed</span>`
+              }
+            </div>
           </td>
         </tr>
       `;
@@ -392,27 +524,45 @@
 
   function renderChanges() {
     const tbody = document.getElementById("changes-tbody");
-    tbody.innerHTML = state.changes.map(c => {
-      const badgeCls = c.riskScore >= 60 ? "badge-high" : (c.riskScore >= 30 ? "badge-medium" : "badge-low");
-      const statusCls = c.status === "Implemented" || c.status === "Approved" ? "status-approved" : "status-cab-review";
+    const countLabel = document.getElementById("changes-count-label");
+    if (countLabel) {
+      countLabel.textContent = `${state.changes.length} ${state.changes.length === 1 ? "RFC" : "RFCs"}`;
+    }
+
+    tbody.innerHTML = state.changes.map((c, index) => {
+      const rowNum = String(index + 1).padStart(2, "0");
+      const stampCls = c.riskScore >= 60 ? "stamp-high" : (c.riskScore >= 30 ? "stamp-medium" : "stamp-low");
+      const statusDot = c.status === "CAB Review" ? "dot-active" : "dot-nominal";
       const nextAction = c.status === "CAB Review"
         ? "Approve RFC"
         : (c.status === "Approved" ? "Mark Implemented" : null);
 
       return `
-        <tr>
-          <td><span class="ticket-id">${escapeHtml(c.id)}</span></td>
-          <td>
-            <div class="ticket-title">${escapeHtml(c.title)}</div>
-            <div class="ticket-meta">${escapeHtml(c.service)} · ${escapeHtml(c.classification)}</div>
+        <tr class="${c.status === "CAB Review" ? "is-attention" : ""}">
+          <td class="col-record" data-label="RFC">
+            <div class="row-index-cell">
+              <span class="row-num">${rowNum}</span>
+              <span class="ticket-id">${escapeHtml(c.id)}</span>
+            </div>
           </td>
-          <td><span class="badge ${badgeCls}">${c.riskScore} / 100</span></td>
-          <td><span class="status-pill ${statusCls}">${escapeHtml(c.status)}</span></td>
-          <td>
-            ${nextAction
-              ? `<button class="btn btn-soft btn-sm btn-change-advance" data-id="${escapeHtml(c.id)}" type="button">${nextAction}</button>`
-              : `<span class="ticket-meta">Closed</span>`
-            }
+          <td class="col-summary" data-label="Change">
+            <div class="ticket-title">${escapeHtml(c.title)}</div>
+            <div class="ticket-notes">${escapeHtml(c.service)} · ${escapeHtml(c.classification)}</div>
+          </td>
+          <td class="col-risk" data-label="Risk">
+            <span class="sn-stamp ${stampCls}">${c.riskScore} / 100</span>
+          </td>
+          <td class="col-workflow" data-label="Governance">
+            <div class="workflow-stack">
+              <div class="status-inline">
+                <span class="status-dot ${statusDot}" aria-hidden="true"></span>
+                <span>${escapeHtml(c.status)}</span>
+              </div>
+              ${nextAction
+                ? `<button class="btn-hairline btn-change-advance" data-id="${escapeHtml(c.id)}" type="button">${nextAction}</button>`
+                : `<span class="ticket-meta">Closed</span>`
+              }
+            </div>
           </td>
         </tr>
       `;
@@ -421,24 +571,53 @@
 
   function renderProblems() {
     const tbody = document.getElementById("problems-tbody");
-    tbody.innerHTML = state.problems.map(p => {
-      const next = p.status === "Investigating" ? "Mark Known Error" : (p.status === "Known Error" ? "Resolve Root Cause" : null);
-      const statusCls = p.status === "Root Cause Resolved" ? "status-resolved" : "status-investigating";
+    const emptyEl = document.getElementById("problems-empty");
+    const countLabel = document.getElementById("problems-count-label");
+    if (countLabel) {
+      countLabel.textContent = `${state.problems.length} ${state.problems.length === 1 ? "record" : "records"}`;
+    }
+
+    if (!state.problems.length) {
+      tbody.innerHTML = "";
+      emptyEl.classList.remove("hidden");
+      return;
+    }
+
+    emptyEl.classList.add("hidden");
+    tbody.innerHTML = state.problems.map((p, index) => {
+      const rowNum = String(index + 1).padStart(2, "0");
+      const next = p.status === "Investigating"
+        ? "Mark Known Error"
+        : (p.status === "Known Error" ? "Resolve Root Cause" : null);
+      const statusDot = p.status === "Root Cause Resolved" ? "dot-nominal" : "dot-active";
+
       return `
-        <tr>
-          <td><span class="ticket-id">${escapeHtml(p.id)}</span></td>
-          <td><span class="badge badge-${p.priority.toLowerCase()}">${escapeHtml(p.priority)}</span></td>
-          <td>
+        <tr class="${p.status !== "Root Cause Resolved" ? "is-attention" : ""}">
+          <td class="col-record" data-label="Problem">
+            <div class="row-index-cell">
+              <span class="row-num">${rowNum}</span>
+              <span class="ticket-id">${escapeHtml(p.id)}</span>
+              <span class="sn-stamp stamp-${p.priority.toLowerCase()}">${escapeHtml(p.priority)}</span>
+            </div>
+          </td>
+          <td class="col-summary" data-label="Root Cause">
             <div class="ticket-title">${escapeHtml(p.title)}</div>
             <div class="ticket-notes">Workaround: ${escapeHtml(p.workaround)}</div>
           </td>
-          <td><span class="ticket-meta">${escapeHtml(p.linkedIncidents.join(", "))}</span></td>
-          <td><span class="status-pill ${statusCls}">${escapeHtml(p.status)}</span></td>
-          <td>
-            ${next
-              ? `<button class="btn btn-soft btn-sm btn-problem-advance" data-id="${escapeHtml(p.id)}" type="button">${next}</button>`
-              : `<span class="ticket-meta">Closed</span>`
-            }
+          <td class="col-linked" data-label="Linked">
+            <span class="ticket-meta">${escapeHtml(p.linkedIncidents.join(", "))}</span>
+          </td>
+          <td class="col-workflow" data-label="Workflow">
+            <div class="workflow-stack">
+              <div class="status-inline">
+                <span class="status-dot ${statusDot}" aria-hidden="true"></span>
+                <span>${escapeHtml(p.status)}</span>
+              </div>
+              ${next
+                ? `<button class="btn-hairline btn-problem-advance" data-id="${escapeHtml(p.id)}" type="button">${next}</button>`
+                : `<span class="ticket-meta">Closed</span>`
+              }
+            </div>
           </td>
         </tr>
       `;
@@ -463,38 +642,80 @@
     const score = Math.min(100, Math.max(5, raw));
 
     let label = "Standard Pre-Approved";
-    let cls = "badge-low";
+    let cls = "stamp-low";
     if (score >= 65) {
       label = "High Risk · ECAB / CAB";
-      cls = "badge-high";
+      cls = "stamp-high";
     } else if (score >= 35) {
       label = "Normal Change · CAB Review";
-      cls = "badge-medium";
+      cls = "stamp-medium";
     }
 
     document.getElementById("cab-score-val").textContent = String(score);
     const badge = document.getElementById("cab-class-badge");
-    badge.className = `badge ${cls}`;
+    badge.className = `sn-stamp ${cls}`;
     badge.textContent = label;
     return { score, label };
   }
 
+  function syncDiscStates() {
+    document.querySelectorAll(".prio-disc").forEach(disc => {
+      const val = disc.dataset.prio;
+      const isSelected = state.activeTab === "changes"
+        ? val === "CAB"
+        : (state.activeTab === "incidents" && val === activePriority);
+      disc.classList.toggle("is-active", isSelected);
+      disc.setAttribute("aria-pressed", isSelected ? "true" : "false");
+    });
+  }
+
   function setTab(tabName) {
     state.activeTab = tabName;
+    if (tabName === "incidents" && activePriority === "CAB") {
+      activePriority = "ALL";
+    }
     saveState();
+
     document.querySelectorAll(".tab-btn").forEach(btn => {
       const isMatch = btn.dataset.tab === tabName;
       btn.classList.toggle("active", isMatch);
       btn.setAttribute("aria-selected", isMatch ? "true" : "false");
     });
+
     document.getElementById("view-incidents").classList.toggle("hidden", tabName !== "incidents");
     document.getElementById("view-changes").classList.toggle("hidden", tabName !== "changes");
     document.getElementById("view-problems").classList.toggle("hidden", tabName !== "problems");
+
+    syncDiscStates();
+  }
+
+  function setRailMode(mode, focusInput) {
+    railMode = mode;
+    const isDispatch = mode === "dispatch";
+    document.getElementById("rail-stream-panel").classList.toggle("hidden", isDispatch);
+    document.getElementById("rail-dispatch-panel").classList.toggle("hidden", !isDispatch);
+
+    const streamBtn = document.getElementById("btn-rail-stream");
+    const dispatchBtn = document.getElementById("btn-rail-dispatch");
+    streamBtn.classList.toggle("is-active", !isDispatch);
+    streamBtn.setAttribute("aria-pressed", !isDispatch ? "true" : "false");
+    dispatchBtn.classList.toggle("is-active", isDispatch);
+    dispatchBtn.setAttribute("aria-pressed", isDispatch ? "true" : "false");
+
+    const ctaLabel = document.getElementById("tri-band-cta-label");
+    if (ctaLabel) {
+      ctaLabel.textContent = isDispatch ? "Submit Record Now" : "Log New Incident";
+    }
+
+    if (isDispatch && focusInput) {
+      const titleInput = document.getElementById("t-title");
+      if (titleInput) titleInput.focus();
+    }
   }
 
   function renderAll() {
     renderKPIs();
-    renderSlaChart();
+    renderProportionalTapeAndMatrix();
     renderTimeline();
     renderIncidents();
     renderChanges();
@@ -519,31 +740,58 @@
     a.click();
     a.remove();
     URL.revokeObjectURL(url);
+    announce(`Exported ${state.tickets.length} ticket records to CSV`);
   }
 
   function resetDemo() {
     state = getDefaultState();
+    activePriority = "ALL";
+    document.getElementById("search-input").value = "";
+    document.getElementById("ticket-error").classList.add("hidden");
+    document.getElementById("cab-error").classList.add("hidden");
+    setRailMode("stream", false);
     saveState();
     renderAll();
+    announce("Demo dataset restored to initial ITIL baseline");
   }
 
+  // Workspace Tab Navigation
   document.querySelectorAll(".tab-btn").forEach(btn => {
     btn.addEventListener("click", () => setTab(btn.dataset.tab));
   });
 
-  document.querySelectorAll(".prio-pill").forEach(pill => {
-    pill.addEventListener("click", () => {
-      document.querySelectorAll(".prio-pill").forEach(p => p.classList.remove("is-active"));
-      pill.classList.add("is-active");
-      document.getElementById("priority-filter").value = pill.dataset.prio;
+  // Circular Priority & CAB View Discs
+  document.querySelectorAll(".prio-disc").forEach(disc => {
+    disc.addEventListener("click", () => {
+      const val = disc.dataset.prio;
+      if (val === "CAB") {
+        setTab("changes");
+        return;
+      }
+      activePriority = val;
+      if (state.activeTab !== "incidents") {
+        setTab("incidents");
+      } else {
+        syncDiscStates();
+      }
       renderIncidents();
-      if (state.activeTab !== "incidents") setTab("incidents");
     });
   });
 
-  document.getElementById("search-input").addEventListener("input", renderIncidents);
-  document.getElementById("priority-filter").addEventListener("change", renderIncidents);
+  document.getElementById("search-input").addEventListener("input", () => {
+    if (state.activeTab !== "incidents") setTab("incidents");
+    renderIncidents();
+  });
 
+  document.getElementById("btn-clear-filters").addEventListener("click", () => {
+    activePriority = "ALL";
+    document.getElementById("search-input").value = "";
+    syncDiscStates();
+    renderIncidents();
+    announce("Queue filters cleared");
+  });
+
+  // Workflow Transitions
   document.getElementById("incidents-tbody").addEventListener("click", e => {
     const btn = e.target.closest(".btn-advance");
     if (!btn) return;
@@ -554,6 +802,7 @@
       ticket.status = STATUS_FLOW[idx + 1];
       saveState();
       renderAll();
+      announce(`${ticket.id} moved to ${ticket.status}`);
     }
   });
 
@@ -565,6 +814,7 @@
     chg.status = chg.status === "CAB Review" ? "Approved" : "Implemented";
     saveState();
     renderAll();
+    announce(`${chg.id} updated to ${chg.status}`);
   });
 
   document.getElementById("problems-tbody").addEventListener("click", e => {
@@ -575,51 +825,89 @@
     prb.status = prb.status === "Investigating" ? "Known Error" : "Root Cause Resolved";
     saveState();
     renderAll();
+    announce(`${prb.id} updated to ${prb.status}`);
   });
 
-  const modal = document.getElementById("ticket-modal");
-  document.getElementById("btn-open-modal").addEventListener("click", () => {
-    modal.classList.remove("hidden");
-    document.getElementById("t-title").focus();
+  // Live Operations Timeline Click Jump
+  document.getElementById("ops-timeline").addEventListener("click", e => {
+    const row = e.target.closest(".timeline-row");
+    if (!row) return;
+    const target = row.dataset.jumpTab;
+    if (target) setTab(target);
   });
-  function closeModal() {
-    modal.classList.add("hidden");
-  }
-  document.getElementById("btn-close-modal").addEventListener("click", closeModal);
-  document.getElementById("btn-cancel-modal").addEventListener("click", closeModal);
-  modal.addEventListener("click", e => {
-    if (e.target === modal) closeModal();
+
+  // Noir Rail Stream / Inline Dispatch Controls
+  document.getElementById("btn-rail-stream").addEventListener("click", () => setRailMode("stream", false));
+  document.getElementById("btn-rail-dispatch").addEventListener("click", () => setRailMode("dispatch", true));
+  document.getElementById("btn-cancel-dispatch").addEventListener("click", () => {
+    document.getElementById("ticket-error").classList.add("hidden");
+    setRailMode("stream", false);
   });
+
+  document.getElementById("btn-open-dispatch").addEventListener("click", () => {
+    if (railMode === "dispatch") {
+      document.getElementById("ticket-form").requestSubmit();
+    } else {
+      setRailMode("dispatch", true);
+    }
+  });
+
+  document.getElementById("btn-mobile-dispatch").addEventListener("click", () => {
+    setRailMode("dispatch", false);
+    const rail = document.getElementById("noir-rail");
+    if (rail) rail.scrollIntoView({ behavior: "smooth", block: "start" });
+    setTimeout(() => {
+      const titleInput = document.getElementById("t-title");
+      if (titleInput) titleInput.focus();
+    }, 280);
+  });
+
   document.addEventListener("keydown", e => {
-    if (e.key === "Escape") closeModal();
+    if (e.key === "Escape" && railMode === "dispatch") {
+      setRailMode("stream", false);
+    }
   });
 
+  // Inline Incident / Service Request / Problem Form Submit
   document.getElementById("ticket-form").addEventListener("submit", e => {
     e.preventDefault();
+    const errorEl = document.getElementById("ticket-error");
     const type = document.getElementById("t-type").value;
     const priority = document.getElementById("t-priority").value;
     const title = document.getElementById("t-title").value.trim();
     const service = document.getElementById("t-service").value;
-    const requester = document.getElementById("t-requester").value.trim() || "Service Desk";
+    const requester = document.getElementById("t-requester").value.trim();
     const notes = document.getElementById("t-notes").value.trim();
 
-    if (!title) return;
+    if (!title || !requester) {
+      errorEl.textContent = !title
+        ? "Enter a concise ticket summary before creating the record."
+        : "Specify a requester or reporting team before submitting.";
+      errorEl.classList.remove("hidden");
+      errorEl.focus();
+      return;
+    }
+
+    errorEl.classList.add("hidden");
     state.nextSeq += 1;
 
     if (type === "Problem") {
+      const prbId = `PRB-${state.nextSeq}`;
       state.problems.unshift({
-        id: `PRB-${state.nextSeq}`,
+        id: prbId,
         priority,
         title,
-        workaround: notes || "Investigation initiated.",
+        workaround: notes || "Root-cause investigation initiated.",
         linkedIncidents: ["New"],
         status: "Investigating"
       });
       state.activeTab = "problems";
+      announce(`Logged problem record ${prbId}`);
     } else {
       const prefix = type === "Service Request" ? "REQ" : "INC";
+      const recId = `${prefix}-1${state.nextSeq}`;
       state.tickets.unshift({
-        id: `${prefix}-1${state.nextSeq}`,
+        id: recId,
         type,
         priority,
         title,
@@ -627,31 +915,47 @@
         requester,
         status: "Open",
         elapsedMin: 12,
-        notes: notes || "Logged via Service Desk portal.",
+        notes: notes || "Logged via DeskPulse operations dispatch.",
         createdAt: new Date().toISOString()
       });
+      activePriority = "ALL";
       state.activeTab = "incidents";
+      announce(`Dispatched ${recId} (${priority}) to queue`);
     }
 
     document.getElementById("ticket-form").reset();
-    closeModal();
+    document.getElementById("t-requester").value = "Ops Monitoring";
+    setRailMode("stream", false);
     saveState();
     renderAll();
   });
 
+  // CAB Risk Calculator & Submit
   ["risk-blast", "risk-rollback", "risk-downtime", "risk-security", "risk-testing"].forEach(id => {
     document.getElementById(id).addEventListener("input", computeCabRisk);
   });
 
   document.getElementById("cab-form").addEventListener("submit", e => {
     e.preventDefault();
+    const errorEl = document.getElementById("cab-error");
     const title = document.getElementById("cab-title").value.trim();
-    const service = document.getElementById("cab-service").value.trim() || "Enterprise Core";
-    if (!title) return;
+    const service = document.getElementById("cab-service").value.trim();
+
+    if (!title || !service) {
+      errorEl.textContent = !title
+        ? "Provide a Change Title before submitting the RFC to CAB."
+        : "Specify the Target CI or Service for this change request.";
+      errorEl.classList.remove("hidden");
+      errorEl.focus();
+      return;
+    }
+
+    errorEl.classList.add("hidden");
     const { score, label } = computeCabRisk();
     state.nextSeq += 1;
+    const chgId = `CHG-${300 + state.nextSeq}`;
     state.changes.unshift({
-      id: `CHG-${300 + state.nextSeq}`,
+      id: chgId,
       title,
       service,
       riskScore: score,
@@ -661,14 +965,16 @@
     document.getElementById("cab-title").value = "";
     saveState();
     renderAll();
+    announce(`Submitted ${chgId} with risk score ${score}/100`);
   });
 
+  // Utilities: Export CSV, Print Sheet, Reset Demo
   document.getElementById("btn-export-csv").addEventListener("click", exportCsv);
+  document.getElementById("btn-print-sheet").addEventListener("click", () => {
+    announce("Opening print view");
+    window.print();
+  });
   document.getElementById("btn-reset-demo").addEventListener("click", resetDemo);
-  const expM = document.getElementById("btn-export-csv-m");
-  const rstM = document.getElementById("btn-reset-demo-m");
-  if (expM) expM.addEventListener("click", exportCsv);
-  if (rstM) rstM.addEventListener("click", resetDemo);
 
   setDateHeader();
   computeCabRisk();
