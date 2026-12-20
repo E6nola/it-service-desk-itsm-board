@@ -13,11 +13,12 @@ An interactive IT Service Management (ITSM) governance workbench built around IT
 
 ## Key Capabilities
 
-- **Incident & Service Request Queue (`P1`–`P4`)**: Priority badges, dynamic SLA response/resolution targets (`15m/4h`, `30m/8h`, `2h/24h`, `4h/72h`), and single-click status progression (`Open -> Investigating -> Resolved -> Closed`).
-- **Live SLA Compliance SVG Analytics**: Dynamic compliance ring and P1–P4 breakdown bars recalculated on every ticket creation or status transition.
+- **Incident & Service Request Queue (`P1` to `P4`)**: Priority stamps, dynamic SLA response/resolution targets (`15m/4h`, `30m/8h`, `2h/24h`, `4h/72h`), live burn bars with remaining/overdue windows, and single-click workflow progression (`Open -> Investigating -> Resolved -> Closed`).
+- **Swiss Proportional SLA Composition & P1-P4 Matrix**: Proportional SLA portfolio tape and priority compliance breakdown recalculated live on every ticket creation or transition.
+- **Live Operations Stream & Inline Dispatch**: Noir operations rail displaying real-time triage events, SLA reference windows, inline ticket/problem dispatch composer, and an anchored Tri-Band SLA posture summary.
 - **CAB Change Risk Score Calculator**: Weighted ITIL v4 risk assessment across blast radius, rollback complexity, expected downtime, security exposure, and test coverage, classifying changes into Standard, Normal, or Emergency CAB queues.
 - **Problem & Known Error Database**: Tracks recurring incident clusters, workarounds, and root-cause resolution stages.
-- **Persistence & Export**: Automatic `localStorage` persistence with Reset Demo and one-click CSV export.
+- **Persistence, Print & Export**: Automatic `localStorage` persistence with Reset Demo, printable broadsheet view, and one-click CSV export.
 
 ## Information Systems Domain Context
 
@@ -25,9 +26,10 @@ Designed to demonstrate enterprise IT operations governance: aligning operationa
 
 ## Tech Stack
 
-- Vanilla HTML5, CSS3, ES6+ JavaScript (zero external dependencies)
-- Inline SVG charts & responsive editorial light theme (`#FAF8F5` / `#12263A` / `#16587B`)
+- Vanilla HTML5, CSS3, ES6+ JavaScript (zero external runtime dependencies)
+- Editorial Swiss Broadsheet & Noir Operations Rail (`Bodoni Moda` + `Jost`, `#FFFFFF` / `#0A0A0A` / `#F8D028` / `#DFE1DD`)
 
 ## Author
 
-**Muhammad Sultan Hafidz Herawan (E6nola)**
+**Muhammad Sultan Hafidz Herawan**
+S1 Sistem Informasi · Fakultas Teknologi Cerdas (FTC) · Universitas Dian Nuswantoro (UDINUS)
