@@ -1,5 +1,8 @@
 # ITIL v4 Service Desk, Incident SLA & Change Request Portal
 
+![it-service-desk-itsm-board preview](assets/preview.png)
+
+
 **Live Demo:** [https://e6nola.github.io/it-service-desk-itsm-board/](https://e6nola.github.io/it-service-desk-itsm-board/)
 
 An interactive IT Service Management (ITSM) governance workbench built around ITIL v4 practices for Incident Management, SLA Compliance Monitoring, Change Enablement (CAB Risk Scoring), and Problem Root-Cause Tracking.
